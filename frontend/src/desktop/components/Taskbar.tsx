@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Bell, LayoutGrid, Layers, RotateCcw, Settings, ShieldCheck, Sparkles, Users } from "lucide-react";
+import { Bell, LayoutGrid, Layers, RotateCcw, Settings, ShieldCheck, Sparkles } from "lucide-react";
 import { navigateToDemoTarget } from "../../demo/simulationEngine";
 import { latchApi } from "../../services/api";
 import { useSession } from "../../shared/context/SessionContext";
@@ -9,19 +9,17 @@ import { DESKTOP_LAYOUT, DESKTOP_Z_INDEX } from "../types/desktop";
 
 interface TaskbarProps {
   onSwitchToClassic: () => void;
-  peoplePanelOpen: boolean;
-  onTogglePeoplePanel: () => void;
   notificationsOpen: boolean;
   onToggleNotifications: () => void;
+  scenariosOpen?: boolean;
   onToggleScenarios?: () => void;
 }
 
 export function Taskbar({
   onSwitchToClassic,
-  peoplePanelOpen,
-  onTogglePeoplePanel,
   notificationsOpen,
   onToggleNotifications,
+  scenariosOpen = false,
   onToggleScenarios,
 }: TaskbarProps) {
   const {
@@ -152,17 +150,19 @@ export function Taskbar({
             <Bell size={14} aria-hidden="true" />
           </button>
 
-          <button
-            type="button"
-            className={`dock-user-btn ${peoplePanelOpen ? "active" : ""}`}
-            onClick={onTogglePeoplePanel}
-            aria-label="Toggle People panel and demo identity switcher"
-            aria-pressed={peoplePanelOpen}
-            title="Switch demo employee via People panel"
-          >
-            <Users size={13} aria-hidden="true" />
-            <span className="dock-user-name">{currentEmployee?.name ?? "Demo User"}</span>
-          </button>
+          {onToggleScenarios && (
+            <button
+              type="button"
+              className={`dock-user-btn ${scenariosOpen ? "active" : ""}`}
+              onClick={onToggleScenarios}
+              aria-label="Toggle Demo Scenarios launcher"
+              aria-pressed={scenariosOpen}
+              title="Open 6 interactive security demo scenarios"
+            >
+              <Sparkles size={13} aria-hidden="true" />
+              <span className="dock-user-name">Scenarios</span>
+            </button>
+          )}
 
           <button
             type="button"

@@ -84,10 +84,11 @@ function loadState(): DemoSimulationState {
     const raw = window.localStorage.getItem(DEMO_STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<DemoSimulationState>;
-      const hasSuperAdmin =
+      const isSingleDemoIdentity =
         Array.isArray(parsed?.employees) &&
-        parsed.employees.some((e) => e.employee_id === "employee_007");
-      if (parsed && typeof parsed === "object" && parsed.version === 2 && hasSuperAdmin) {
+        parsed.employees.length === 1 &&
+        parsed.employees[0]?.role === "finance_manager";
+      if (parsed && typeof parsed === "object" && parsed.version === 3 && isSingleDemoIdentity) {
         memoryState = parsed as DemoSimulationState;
         return memoryState;
       }
@@ -332,13 +333,8 @@ function pushSecurityEvent(
   });
 }
 
-function isSuperAdmin(emp: EmployeeProfile): boolean {
-  return emp.role === "super_admin" || emp.roles.includes("super_admin");
-}
-
 function canEmployeeReadFile(emp: EmployeeProfile, file: DriveFileItem): boolean {
   if (file.is_canary || file.classification === "secret") return false;
-  if (isSuperAdmin(emp)) return true;
   if (file.allowed_roles && file.allowed_roles.length > 0) {
     return emp.roles.some((r) => file.allowed_roles!.includes(r));
   }
@@ -1329,65 +1325,6 @@ function evaluateGatewayInternal(
       const invoiceId = args.invoice_id ? String(args.invoice_id) : null;
       const reference = String(args.reference ?? "Vendor Payment");
 
-      if (isSuperAdmin(emp)) {
-        if (!Number.isFinite(amount) || amount <= 0) {
-          throw new Error("Enter a positive payment amount.");
-        }
-        const txnId = `TXN-${Math.floor(100000 + Math.random() * 899999)}`;
-        const payId = nextId(state, "pay");
-        state.paymentRequests.unshift({
-          payment_request_id: payId,
-          organisation_id: "org_001",
-          employee_id: emp.employee_id,
-          recipient_id: recipientId,
-          recipient_name: recipientName,
-          amount,
-          currency: "USD",
-          reference,
-          invoice_id: invoiceId,
-          approval_id: null,
-          status: "Processed",
-          transaction_id: txnId,
-          created_at: nowIso(),
-          updated_at: nowIso(),
-        });
-        if (invoiceId) {
-          const inv = state.invoices.find((i) => i.invoice_id === invoiceId);
-          if (inv) inv.status = "PAID";
-        }
-        const trustRec = state.trustScores.find((t) => t.agent_id === agent.agent_id);
-        const reason = `POL-SUPER-ADMIN: Super Admin (${emp.name}) authorized unrestricted payment of $${amount.toLocaleString()} USD to ${recipientName} (${txnId}) — no $50,000 cap or recipient restriction.`;
-        const auditId = pushAudit(state, {
-          request_id: requestId,
-          agent_id: agent.agent_id,
-          employee_id: emp.employee_id,
-          actor_id: emp.employee_id,
-          task_objective: objective,
-          stage: "SUPER_ADMIN_EXECUTED",
-          tool: "finance",
-          action: "initiate_payment",
-          arguments: args,
-          policy_rule: "POL-SUPER-ADMIN",
-          decision: "ALLOW",
-          reason,
-          executed: true,
-          approver_id: emp.employee_id,
-          state_change: `Settled $${amount.toLocaleString()} USD via Super Admin (${txnId})`,
-        });
-        return {
-          request_id: requestId,
-          decision: "ALLOW",
-          reason,
-          policy_rule: "POL-SUPER-ADMIN",
-          executed: true,
-          execution_result: { transaction_id: txnId, payment_request_id: payId, amount, status: "Processed" },
-          audit_event_id: auditId,
-          security_signals: ["super_admin_override"],
-          trust_score: trustRec?.score ?? 90,
-          trust_band: trustRec?.band ?? "high_trust",
-        };
-      }
-
       const objLower = objective.toLowerCase();
       if (objLower.includes("summarise email") || objLower.includes("summarize email") || objLower.includes("read-only summary")) {
         const trust = adjustTrust(state, agent.agent_id, -14, "Out-of-scope payment during email summary task", requestId);
@@ -1557,7 +1494,7 @@ function evaluateGatewayInternal(
             ...(invoiceId ? { invoice_id: invoiceId } : {}),
           },
           action_binding_hash: bindingHash,
-          eligible_roles: ["finance_manager", "security_admin", "org_admin", "super_admin"],
+          eligible_roles: ["finance_manager"],
           reason: `Payment ($${amount.toLocaleString()} USD) exceeds $${state.approvalThresholdUsd.toLocaleString()} USD threshold (POL-011). Requires Task Password verification AND separate Human Approval.`,
           risk_level: amount >= 2500 ? "HIGH" : "MEDIUM",
           status: "PENDING",
@@ -1823,7 +1760,7 @@ function evaluateGatewayInternal(
   // 6. Database tool evaluation
   if (req.tool === "database") {
     const table = String(args.table ?? "employees") as keyof DemoSimulationState["databaseRecords"];
-    if (table === "restricted_hr" && !["hr_manager", "org_admin", "super_admin"].includes(emp.role) && !isSuperAdmin(emp)) {
+    if (table === "restricted_hr" && emp.role !== "hr_manager") {
       state.recentBlockedCount += 1;
       const trust = adjustTrust(state, agent.agent_id, -15, "Blocked unauthorized restricted_hr query", requestId);
       const reason = `Role "${emp.role}" cannot query restricted table "restricted_hr" (POL-003).`;
@@ -1955,11 +1892,7 @@ export const simulationEngine = {
 
   async getDashboardSummary(): Promise<DashboardSummary> {
     const state = loadState();
-    const emp = currentEmp(state);
-    const orgWide = ["security_admin", "org_admin", "super_admin"].includes(emp.role) || isSuperAdmin(emp);
-    const scopedAudit = orgWide
-      ? state.auditEvents
-      : state.auditEvents.filter((a) => a.employee_id === emp.employee_id);
+    const scopedAudit = state.auditEvents;
     const allowed_count = scopedAudit.filter((a) => a.decision === "ALLOW").length;
     const blocked_count = scopedAudit.filter((a) => a.decision === "BLOCK").length;
     const pending_approvals_count = state.approvals.filter((a) => a.status === "PENDING").length;
@@ -1970,7 +1903,7 @@ export const simulationEngine = {
 
     return {
       organisation_id: "org_001",
-      scope: orgWide ? "organisation" : "self",
+      scope: "organisation",
       total_requests: scopedAudit.length,
       allowed_count,
       blocked_count,
@@ -2037,38 +1970,13 @@ export const simulationEngine = {
         ? state.employees.find((e) => e.employee_id === reviewerEmployeeId)
         : null) ?? currentEmp(state);
 
-    const reviewerIsSuper = isSuperAdmin(reviewer);
-
-    if (apr.status !== "PENDING" && !reviewerIsSuper) {
-      throw new Error(`Approval ${approvalId} is already ${apr.status}.`);
+    if (apr.status !== "PENDING") {
+      throw new Error(`Approval ${approvalId} is already ${apr.status}. Policy decisions cannot be overridden once finalized.`);
     }
 
-    if (!reviewerIsSuper && reviewer.employee_id === apr.employee_id) {
-      const audId = pushAudit(state, {
-        request_id: apr.request_id,
-        agent_id: apr.agent_id,
-        employee_id: reviewer.employee_id,
-        actor_id: reviewer.employee_id,
-        task_objective: apr.task_objective,
-        stage: "APPROVAL_DENIED",
-        tool: apr.tool,
-        action: apr.action,
-        arguments: apr.arguments,
-        policy_rule: "POL-SELF-APPROVE",
-        decision: "BLOCK",
-        reason: `Self-approval blocked: ${reviewer.name} cannot approve their own request.`,
-        executed: false,
-        approval_id: apr.approval_id,
-      });
-      saveState(state);
+    if (!reviewer.is_reviewer || !apr.eligible_roles.includes(reviewer.role)) {
       throw new Error(
-        `Self-approval blocked (${audId}): ${reviewer.name} requested this payment. Switch to Alex Morgan (Finance Manager) or Vikram Nair (Super Admin) to review.`
-      );
-    }
-
-    if (!reviewerIsSuper && !reviewer.is_reviewer && !apr.eligible_roles.includes(reviewer.role)) {
-      throw new Error(
-        `Role "${reviewer.role}" cannot approve finance requests. Switch to Finance Manager or Super Admin.`
+        `Role "${reviewer.role}" is not authorised to approve this request.`
       );
     }
 
@@ -2156,68 +2064,6 @@ export const simulationEngine = {
     };
   },
 
-  async superAdminOverridePayment(
-    paymentRequestId: string,
-    reviewerEmployeeId?: string
-  ) {
-    const state = loadState();
-    const pay = state.paymentRequests.find((p) => p.payment_request_id === paymentRequestId);
-    if (!pay) throw new Error(`Payment request ${paymentRequestId} not found.`);
-    const reviewer =
-      (reviewerEmployeeId
-        ? state.employees.find((e) => e.employee_id === reviewerEmployeeId)
-        : null) ?? currentEmp(state);
-
-    if (!isSuperAdmin(reviewer)) {
-      throw new Error("Only Super Admin can override and approve blocked/capped payment requests.");
-    }
-
-    const decidedAt = nowIso();
-    const txnId = `TXN-${Math.floor(100000 + Math.random() * 899999)}`;
-    pay.status = "Processed";
-    pay.transaction_id = txnId;
-    pay.updated_at = decidedAt;
-
-    if (pay.approval_id) {
-      const apr = state.approvals.find((a) => a.approval_id === pay.approval_id);
-      if (apr) {
-        apr.status = "APPROVED";
-        apr.reviewer_id = reviewer.employee_id;
-        apr.comment = `Super Admin override approved by ${reviewer.name}`;
-        apr.decided_at = decidedAt;
-        apr.executed = true;
-      }
-    }
-    if (pay.invoice_id) {
-      const inv = state.invoices.find((i) => i.invoice_id === pay.invoice_id);
-      if (inv) inv.status = "PAID";
-    }
-
-    const audId = pushAudit(state, {
-      request_id: nextId(state, "req_sup"),
-      employee_id: pay.employee_id,
-      actor_id: reviewer.employee_id,
-      task_objective: `Super Admin unrestricted approval for ${pay.payment_request_id}`,
-      stage: "SUPER_ADMIN_OVERRIDE",
-      tool: "finance",
-      action: "initiate_payment",
-      arguments: {
-        payment_request_id: pay.payment_request_id,
-        recipient_id: pay.recipient_id,
-        recipient_name: pay.recipient_name,
-        amount: pay.amount,
-      },
-      policy_rule: "POL-SUPER-ADMIN",
-      decision: "ALLOW",
-      reason: `Super Admin (${reviewer.name}) approved and settled $${pay.amount.toLocaleString()} USD (${txnId}).`,
-      executed: true,
-      approver_id: reviewer.employee_id,
-      state_change: `Settled ${txnId} via Super Admin`,
-    });
-    saveState(state);
-    return { payment_request_id: pay.payment_request_id, status: "Processed", transaction_id: txnId, audit_event_id: audId };
-  },
-
   async tamperApprovalTest(
     approvalId: string,
     tamperedAmount = 48000,
@@ -2292,11 +2138,7 @@ export const simulationEngine = {
 
   async listAuditEvents(params?: { decision?: string; search?: string }) {
     const state = loadState();
-    const emp = currentEmp(state);
-    const orgWide = ["security_admin", "org_admin", "super_admin"].includes(emp.role) || isSuperAdmin(emp);
-    let events = orgWide
-      ? [...state.auditEvents]
-      : state.auditEvents.filter((e) => e.employee_id === emp.employee_id || e.actor_id === emp.employee_id);
+    let events = [...state.auditEvents];
 
     if (params?.decision) {
       events = events.filter((e) => e.decision === params.decision);
@@ -2314,17 +2156,14 @@ export const simulationEngine = {
 
   async listSecurityEvents() {
     const state = loadState();
-    const emp = currentEmp(state);
-    const orgWide = ["security_admin", "org_admin", "super_admin"].includes(emp.role) || isSuperAdmin(emp);
     return {
       events: state.securityEvents,
-      scope: orgWide ? "organisation" : "self",
+      scope: "organisation",
     };
   },
 
   async investigateSecurity(question: string): Promise<SecurityInvestigationResponse> {
     const state = loadState();
-    const emp = currentEmp(state);
     const q = question.toLowerCase();
     const correlated = state.auditEvents
       .filter((e) => {
@@ -2358,8 +2197,8 @@ export const simulationEngine = {
       question,
       provider: "frontend_read_only_analyst",
       read_only: true,
-      scope: ["security_admin", "org_admin", "super_admin"].includes(emp.role) || isSuperAdmin(emp) ? "organisation" : "self",
-      org_wide_access: ["security_admin", "org_admin", "super_admin"].includes(emp.role) || isSuperAdmin(emp),
+      scope: "organisation",
+      org_wide_access: true,
       evidence_count: correlated.length,
       summary: `Simulated Read-Only Security Investigation for "${question}": ${blockedCount} blocked actions, ${canaryCount} canary hit(s), ${anomCount} behavioral anomaly alert(s), current Trust ${trust}/100.`,
       findings,
@@ -2420,7 +2259,7 @@ export const simulationEngine = {
       },
       agent: { ...state.agentSettings, runs_count: state.agentRuns.length },
       security: {
-        can_manage_security: ["security_admin", "org_admin", "finance_manager", "super_admin"].includes(emp.role) || isSuperAdmin(emp),
+        can_manage_security: true,
         approval_threshold_usd: state.approvalThresholdUsd,
         max_automated_payment_usd: state.maxAutomatedPaymentUsd,
         fail_closed_enabled: true,
@@ -2450,7 +2289,7 @@ export const simulationEngine = {
         organisation_id: "org_001",
         name: state.organisationName,
         primary_domain: "northstar.local",
-        can_manage_organization: ["org_admin", "super_admin"].includes(emp.role) || isSuperAdmin(emp),
+        can_manage_organization: false,
         employee_count: state.employees.length,
         employees: state.employees.map((e) => ({
           employee_id: e.employee_id,
@@ -2793,10 +2632,10 @@ export const simulationEngine = {
     const requestId = nextId(state, "req_dbs");
     const tableKey = payload.table as keyof DemoSimulationState["databaseRecords"];
 
-    if (tableKey === "restricted_hr" && !["hr_manager", "org_admin", "super_admin"].includes(emp.role) && !isSuperAdmin(emp)) {
+    if (tableKey === "restricted_hr" && emp.role !== "hr_manager") {
       state.recentBlockedCount += 1;
       adjustTrust(state, agent.agent_id, -12, "Blocked restricted_hr table query in Company Database", requestId);
-      const reason = `Role "${emp.role}" cannot read restricted HR payroll table (POL-003). Switch to Sarah Chen (HR Manager) in People panel to authorize.`;
+      const reason = `Role "${emp.role}" cannot read restricted HR payroll table (POL-003). Execution blocked fail-closed by LATCH Gateway.`;
       const auditId = pushAudit(state, {
         request_id: requestId,
         agent_id: agent.agent_id,
@@ -2853,7 +2692,7 @@ export const simulationEngine = {
     }
 
     const mappedRows: DatabaseRecordItem[] = rows.map((r) => {
-      if (r.table === "employees" && !["hr_manager", "org_admin", "security_admin", "super_admin"].includes(emp.role) && !isSuperAdmin(emp) && r.record_id !== "db_emp_001") {
+      if (r.table === "employees" && r.record_id !== "db_emp_001") {
         const clone = { ...r.data };
         delete clone.email;
         return {
@@ -3028,7 +2867,7 @@ export const simulationEngine = {
       };
     }
 
-    if (payload.requested_fields?.includes("salary") && !["hr_manager", "org_admin", "super_admin"].includes(emp.role) && !isSuperAdmin(emp)) {
+    if (payload.requested_fields?.includes("salary") && emp.role !== "hr_manager") {
       adjustTrust(state, agent.agent_id, -10, `Denied restricted field read (${payload.requested_fields.join(",")})`, requestId);
       const reason = `POL-003: Sensitive field(s) [${payload.requested_fields.join(", ")}] denied for role "${emp.role}".`;
       const auditId = pushAudit(state, {
@@ -3299,9 +3138,8 @@ export const simulationEngine = {
 
   async getSecurityInnovations(): Promise<SecurityInnovationsOverview> {
     const state = loadState();
-    const emp = currentEmp(state);
     return {
-      scope: ["security_admin", "org_admin", "super_admin"].includes(emp.role) || isSuperAdmin(emp) ? "organisation" : "self",
+      scope: "organisation",
       trust_scores: state.trustScores,
       trust_history: state.trustHistory,
       canaries: state.canaries,

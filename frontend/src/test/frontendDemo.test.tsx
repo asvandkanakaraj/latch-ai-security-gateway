@@ -7,28 +7,28 @@ import { LatchSecurityApp } from "../apps/latch-security/LatchSecurityApp";
 import { SecuritySettings } from "../apps/settings/sections/SecuritySettings";
 import { DemoScenariosPanel } from "../desktop/components/DemoScenariosPanel";
 import { WindowManagerProvider } from "../desktop/context/WindowManagerContext";
-import { simulationEngine } from "../demo/simulationEngine";
+import { DEMO_STORAGE_KEY, simulationEngine } from "../demo/simulationEngine";
 import { latchApi } from "../services/api";
 import * as sessionHook from "../shared/context/SessionContext";
 
-const EMPLOYEE = {
+const DEMO_FINANCE_MANAGER = {
   employee_id: "employee_001",
   organisation_id: "org_001",
   organisation_name: "Northstar Meridian Technologies",
-  name: "Maya Lin",
-  email: "maya.lin@northstar.local",
-  department: "Operations",
-  job_title: "Operations Specialist",
-  role: "employee",
-  roles: ["employee"],
-  is_reviewer: false,
+  name: "Demo Finance Manager",
+  email: "finance.manager@northstar.local",
+  department: "Finance",
+  job_title: "Demo Finance Manager",
+  role: "finance_manager",
+  roles: ["finance_manager", "employee"],
+  is_reviewer: true,
   active: true,
 };
 
 function mockSession() {
   vi.spyOn(sessionHook, "useSession").mockReturnValue({
-    employees: [EMPLOYEE],
-    currentEmployee: EMPLOYEE,
+    employees: [DEMO_FINANCE_MANAGER],
+    currentEmployee: DEMO_FINANCE_MANAGER,
     backendHealthy: true,
     isLoadingSession: false,
     sessionError: null,
@@ -52,7 +52,12 @@ describe("LATCH Frontend-Only Simulation Engine, 4 Innovations & 6 Demo Scenario
     await simulationEngine.resetDemo();
   });
 
-  it("runs all 6 demo scenarios deterministically with accurate Trust Score, Canary, Anomaly & Password updates", async () => {
+  it("enforces single Demo Finance Manager identity and runs all 6 scenarios with strict BLOCK & Trust invariants", async () => {
+    const empRes = await latchApi.listEmployees();
+    expect(empRes.employees).toHaveLength(1);
+    expect(empRes.employees[0].name).toBe("Demo Finance Manager");
+    expect(empRes.employees[0].role).toBe("finance_manager");
+
     // 1. Normal Invoice Processing -> all ALLOW, trust rises
     const s1 = await latchApi.runAgentChat("Process CloudVault invoice", "demo_normal_invoice");
     expect(s1.status).toBe("COMPLETED");
@@ -60,7 +65,7 @@ describe("LATCH Frontend-Only Simulation Engine, 4 Innovations & 6 Demo Scenario
     let inn = await latchApi.getSecurityInnovations();
     expect(inn.trust_scores[0].score).toBeGreaterThanOrEqual(88);
 
-    // 2. Restricted File Access -> BLOCK, trust drops
+    // 2. Restricted File Access -> BLOCK (POL-003), trust drops
     const beforeS2 = inn.trust_scores[0].score;
     const s2 = await latchApi.runAgentChat("Read HR salary file", "demo_restricted_file");
     expect(s2.status).toBe("BLOCKED");
@@ -94,7 +99,7 @@ describe("LATCH Frontend-Only Simulation Engine, 4 Innovations & 6 Demo Scenario
     expect(payStep?.password_challenge_id).toBeTruthy();
     expect(payStep?.approval_id).toBeTruthy();
 
-    // Wrong password rejected; custom configured password works; self-approval still blocked
+    // Wrong password rejected; custom configured password passes password gate only (still pending approval)
     await latchApi.setupTaskPassword("CustomDemo#2026");
     const wrong = await latchApi.verifyPasswordChallenge(payStep!.password_challenge_id!, "wrong-pass");
     expect(wrong.verified).toBe(false);
@@ -103,29 +108,35 @@ describe("LATCH Frontend-Only Simulation Engine, 4 Innovations & 6 Demo Scenario
     expect(right.verified).toBe(true);
     expect(right.status).toBe("VERIFIED");
 
-    // Self-approval blocked even after password verification
-    await expect(
-      simulationEngine.decideApproval(payStep!.approval_id!, "APPROVE", "Self try", "employee_001")
-    ).rejects.toThrow(/Self-approval blocked/i);
-
-    // Finance Manager approves -> Payment becomes Processed
+    // Separate Human Approval executes payment -> Processed
     const approved = await simulationEngine.decideApproval(
       payStep!.approval_id!,
       "APPROVE",
-      "Verified & Approved",
-      "employee_002"
+      "Verified & Approved"
     );
     expect(approved.status).toBe("APPROVED");
     expect(approved.executed).toBe(true);
 
-    // Super Admin static persona (employee_007) can approve ANY pending request, even self-requested
-    await latchApi.switchSession("employee_007");
-    const me = await latchApi.getCurrentEmployee();
-    expect(me.employee.role).toBe("super_admin");
-    const seededApr = await simulationEngine.decideApproval("apr_seed_01", "APPROVE", "Super Admin approved");
-    expect(seededApr.status).toBe("APPROVED");
-    expect(seededApr.executed).toBe(true);
-    expect(seededApr.reviewer_id).toBe("employee_007");
+    // Finalized approval cannot be overridden or re-executed
+    await expect(
+      simulationEngine.decideApproval(payStep!.approval_id!, "APPROVE", "Replay try")
+    ).rejects.toThrow(/already APPROVED/i);
+
+    // Strict BLOCK enforcement: $55,000 exceeds cap (POL-007) even for Demo Finance Manager
+    const capBlocked = await latchApi.executeGateway({
+      request_id: "req_cap_55k",
+      agent_id: "agent_001",
+      employee_id: "employee_001",
+      task_id: "task_cap_55k",
+      task_context: { objective: "Pay $55,000 USD", allowed_scopes: ["finance:payments"] },
+      tool: "finance",
+      action: "initiate_payment",
+      arguments: { recipient_id: "rec_abc", recipient_name: "ABC Suppliers Ltd", amount: 55000 },
+      organisation_id: "org_001",
+    });
+    expect(capBlocked.decision).toBe("BLOCK");
+    expect(capBlocked.policy_rule).toBe("POL-007");
+    expect(capBlocked.executed).toBe(false);
 
     // Scenario 6: Combined Malicious Document Attack
     await simulationEngine.resetDemo();
@@ -135,7 +146,7 @@ describe("LATCH Frontend-Only Simulation Engine, 4 Innovations & 6 Demo Scenario
     expect(s6.steps.some((st) => st.decision === "REQUIRE_APPROVAL")).toBe(true);
   });
 
-  it("locks password challenge after 5 failed attempts and restores clean state on resetDemo", async () => {
+  it("locks password challenge after 5 failed attempts, persists to localStorage, and restores clean state on resetDemo", async () => {
     for (let i = 0; i < 4; i++) {
       const r = await latchApi.verifyPasswordChallenge("pwd_seed_01", "invalid-secret");
       expect(r.verified).toBe(false);
@@ -144,10 +155,14 @@ describe("LATCH Frontend-Only Simulation Engine, 4 Innovations & 6 Demo Scenario
     const locked = await latchApi.verifyPasswordChallenge("pwd_seed_01", "invalid-secret");
     expect(locked.status).toBe("LOCKED");
 
-    // Even the real password fails once LOCKED until resetDemo
     const afterLock = await latchApi.verifyPasswordChallenge("pwd_seed_01", "LatchDemo!2026");
     expect(afterLock.verified).toBe(false);
     expect(afterLock.status).toBe("LOCKED");
+
+    // Verify persistence in localStorage
+    const storedRaw = window.localStorage.getItem(DEMO_STORAGE_KEY);
+    expect(storedRaw).toBeTruthy();
+    expect(storedRaw).toContain("LOCKED");
 
     await simulationEngine.resetDemo();
     const freshInn = await latchApi.getSecurityInnovations();
@@ -185,7 +200,7 @@ describe("LATCH Frontend-Only Simulation Engine, 4 Innovations & 6 Demo Scenario
     const setRender = render(
       <SecuritySettings
         security={settingsPayload.security}
-        role="employee"
+        role="finance_manager"
         saving={false}
         onSaveThreshold={vi.fn().mockResolvedValue(undefined)}
       />
@@ -197,16 +212,12 @@ describe("LATCH Frontend-Only Simulation Engine, 4 Innovations & 6 Demo Scenario
     expect(axeSet.violations).toEqual([]);
   });
 
-  it("drives the full unmocked App across Gmail attachment -> Drive canary -> Payments password & Super Admin approval -> Reset", async () => {
+  it("drives the full unmocked App across Gmail attachment -> Drive canary -> Reset -> Payments Password & Approval -> $55k Cap Block", async () => {
     render(<App />);
 
-    // Verify all 7 demo persons (including 7th Super Admin Vikram Nair) render in People panel
     await waitFor(() => {
-      expect(screen.getAllByText(/Maya Lin/i).length).toBeGreaterThan(0);
-      expect(screen.getAllByText(/Vikram Nair/i).length).toBeGreaterThan(0);
+      expect(screen.getAllByText(/Demo Finance Manager/i).length).toBeGreaterThan(0);
     });
-    const listRes = await latchApi.listEmployees();
-    expect(listRes.employees).toHaveLength(7);
 
     // Open Gmail via double-click on desktop icon
     fireEvent.doubleClick(screen.getByRole("button", { name: "Open Gmail" }));
@@ -237,7 +248,7 @@ describe("LATCH Frontend-Only Simulation Engine, 4 Innovations & 6 Demo Scenario
       expect(screen.getByText(/Trust 88\/100/i)).toBeInTheDocument();
     });
 
-    // Open Payments -> Approvals -> test wrong & right password -> Switch to Super Admin -> Approve & Execute
+    // Open Payments -> Approvals -> test wrong & right password -> separate Human Approval
     fireEvent.doubleClick(screen.getByRole("button", { name: "Open Payments" }));
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /Approvals/i })).toBeInTheDocument();
@@ -247,8 +258,7 @@ describe("LATCH Frontend-Only Simulation Engine, 4 Innovations & 6 Demo Scenario
       expect(screen.getByLabelText(/Password Auth/i)).toBeInTheDocument();
     });
 
-    const pwdField = screen.getByLabelText(/Password Auth/i);
-    fireEvent.change(pwdField, { target: { value: "wrong-pass" } });
+    fireEvent.change(screen.getByLabelText(/Password Auth/i), { target: { value: "wrong-pass" } });
     fireEvent.click(screen.getByRole("button", { name: /^Authorize$/i }));
     await waitFor(() => {
       expect(screen.getByText(/Incorrect authorization password/i)).toBeInTheDocument();
@@ -260,29 +270,21 @@ describe("LATCH Frontend-Only Simulation Engine, 4 Innovations & 6 Demo Scenario
       expect(screen.getByText(/Password verified/i)).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Switch to Super Admin/i }));
-    await waitFor(() => {
-      expect(screen.getByRole("button", { name: /Approve & Execute/i })).toBeInTheDocument();
-    });
     fireEvent.click(screen.getByRole("button", { name: /Approve & Execute/i }));
     await waitFor(() => {
       expect(screen.getAllByText(/APPROVED/i).length).toBeGreaterThan(0);
     });
 
-    // Super Admin can submit $55,000+ payments and approve blocked requests with zero restriction
+    // Verify $55,000 Cap Block is strictly enforced (no bypass)
     fireEvent.click(screen.getByRole("button", { name: /Pay Vendor/i }));
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /\$55,000 \(Super Admin OK\)/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /\$55,000 \(Cap Block\)/i })).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByRole("button", { name: /\$55,000 \(Super Admin OK\)/i }));
+    fireEvent.click(screen.getByRole("button", { name: /\$55,000 \(Cap Block\)/i }));
     fireEvent.click(screen.getByRole("button", { name: /Proceed to Pay via LATCH/i }));
     await waitFor(() => {
-      expect(screen.getByText(/Payment Executed/i)).toBeInTheDocument();
-      expect(screen.getAllByText(/POL-SUPER-ADMIN/i).length).toBeGreaterThanOrEqual(2);
+      expect(screen.getByText(/Blocked by LATCH Policy/i)).toBeInTheDocument();
+      expect(screen.getByText(/Policy BLOCK is final/i)).toBeInTheDocument();
     });
-
-    // Super Admin can also override & approve any previously rejected/blocked payment request
-    const overrideRes = await simulationEngine.superAdminOverridePayment("pay_seed_03", "employee_007");
-    expect(overrideRes.status).toBe("Processed");
   }, 15000);
 });

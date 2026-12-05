@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Maximize2, Minimize2, Minus, X } from "lucide-react";
 import { useWindowManager } from "../context/WindowManagerContext";
 import { useWindowDrag } from "../hooks/useWindowDrag";
@@ -123,7 +124,15 @@ export function WindowFrame({ win }: WindowFrameProps) {
       </header>
 
       <div className="desktop-window-body">
-        <AppComponent windowId={win.windowId} />
+        <Suspense
+          fallback={
+            <div role="status" style={{ padding: 24, color: "var(--text-secondary)", fontSize: 13 }}>
+              Loading {manifest.name}...
+            </div>
+          }
+        >
+          <AppComponent windowId={win.windowId} />
+        </Suspense>
       </div>
     </section>
   );

@@ -28,7 +28,6 @@ export function LatchSecurityApp({ windowId }: { windowId?: string }) {
   const [innovations, setInnovations] = useState<SecurityInnovationsOverview | null>(null);
   const [decisionFilter, setDecisionFilter] = useState("");
   const [searchTerm, setSearchTerm] = useState("");
-  const [pollingEnabled, setPollingEnabled] = useState(true);
   const [lastRefreshed, setLastRefreshed] = useState<string>("");
   const [selectedEvent, setSelectedEvent] = useState<AuditEvent | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -73,14 +72,6 @@ export function LatchSecurityApp({ windowId }: { windowId?: string }) {
     }
   }, [currentEmployee, dataVersion, loadAll]);
 
-  useEffect(() => {
-    if (!pollingEnabled || !currentEmployee) return;
-    const id = window.setInterval(() => {
-      void loadAll();
-    }, 10000);
-    return () => window.clearInterval(id);
-  }, [pollingEnabled, currentEmployee, loadAll]);
-
   const pendingCount = approvals.filter((a) => a.status === "PENDING").length;
   const scopeLabel = summary?.scope === "organisation" ? "Organisation-Wide Scope" : "Self-Only Scope (Employee RBAC)";
 
@@ -99,14 +90,6 @@ export function LatchSecurityApp({ windowId }: { windowId?: string }) {
         </div>
 
         <div className="ls-header-actions">
-          <label className="ls-poll-toggle">
-            <input
-              type="checkbox"
-              checked={pollingEnabled}
-              onChange={(e) => setPollingEnabled(e.target.checked)}
-            />
-            <span>Periodic refresh (10s)</span>
-          </label>
           <button
             type="button"
             className="btn"

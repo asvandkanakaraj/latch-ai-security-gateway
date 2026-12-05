@@ -138,10 +138,9 @@ describe("LATCH Desktop OS Environment (Wallpaper, Icons, People Panel, Dock & W
     expect(screen.queryByRole("dialog", { name: "Work Agent" })).not.toBeInTheDocument();
   });
 
-  it("renders the 5 featured People panel employees and executes demo-only identity switching via backend confirmation", async () => {
-    const switchSpy = vi.fn().mockResolvedValue(undefined);
+  it("renders the single Demo Finance Manager identity and opens the 6-scenario Demo Scenarios launcher", async () => {
     vi.spyOn(sessionHook, "useSession").mockReturnValue({
-      employees: DEMO_EMPLOYEES,
+      employees: [DEMO_EMPLOYEES[0]],
       currentEmployee: DEMO_EMPLOYEES[0],
       backendHealthy: true,
       isLoadingSession: false,
@@ -152,7 +151,7 @@ describe("LATCH Desktop OS Environment (Wallpaper, Icons, People Panel, Dock & W
       uiDensity: "comfortable",
       showDesktopIcons: true,
       showTaskbarClock: true,
-      switchEmployee: switchSpy,
+      switchEmployee: vi.fn().mockResolvedValue(undefined),
       resetDemo: vi.fn().mockResolvedValue(undefined),
       notifyDataChanged: vi.fn(),
       applyUiPreferences: vi.fn(),
@@ -160,17 +159,12 @@ describe("LATCH Desktop OS Environment (Wallpaper, Icons, People Panel, Dock & W
 
     render(<DesktopShell onSwitchToClassic={vi.fn()} />);
 
-    expect(screen.getByText("Demo Identity Switcher · Demo Only")).toBeInTheDocument();
-    for (const emp of DEMO_EMPLOYEES) {
-      expect(screen.getAllByText(emp.name).length).toBeGreaterThan(0);
-    }
-
-    // Click Sarah Chen -> opens Demo-Only confirmation dialog -> confirm calls switchEmployee
-    fireEvent.click(screen.getByRole("button", { name: /Switch demo session to Sarah Chen/i }));
-    expect(screen.getByRole("dialog", { name: /Switch session to Sarah Chen/i })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Switch Demo Identity" }));
+    expect(screen.getAllByText(/Alex Morgan/i).length).toBeGreaterThan(0);
+    const toggleBtns = screen.getAllByRole("button", { name: "Toggle Demo Scenarios launcher" });
+    fireEvent.click(toggleBtns[0]);
     await waitFor(() => {
-      expect(switchSpy).toHaveBeenCalledWith("emp_demo_sarah");
+      expect(screen.getByText("1. Normal Invoice Processing")).toBeInTheDocument();
+      expect(screen.getByText("6. Combined Malicious Document Attack")).toBeInTheDocument();
     });
   });
 

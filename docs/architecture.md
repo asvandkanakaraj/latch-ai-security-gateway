@@ -1,83 +1,54 @@
-# LATCH System Architecture
+# LATCH — System Architecture (`PS-CYB-02`)
 
-## 1. Overview
+> **Important Scope Note:** The evaluator-facing LATCH product is a **standalone frontend-only interactive demonstration** built with React, TypeScript, and Vite. All policy evaluations, trust scores, canary triggers, behavioral anomaly records, approvals, and audit trails are simulated deterministically client-side and persisted in `window.localStorage` (`latch_frontend_demo_state_v1`). No external backend, database, or LLM API is required to run the demo.
 
-**LATCH** is an AI Security Gateway that sits between enterprise AI agents and internal enterprise tools (email, file storage, database, and payments). Its goal is to prevent prompt injection, privilege escalation, data exfiltration, and unauthorised sensitive actions by enforcing deterministic security controls on every proposed tool call.
+---
 
-## 2. Non-Bypassable Request Flow
-
-Every tool invocation proposed by an AI agent must traverse the LATCH Gateway:
+## 1. High-Level Security Workflow
 
 ```text
-Employee
-  → AI Agent
-  → LATCH Gateway (POST /api/v1/gateway/execute)
-  → Identity and Permission Validation
-  → Task Scope Validation
-  → Deterministic Policy Engine
-  → Decision: ALLOW | BLOCK | REQUIRE_APPROVAL
-  → Tool Execution (ONLY when authorised)
-  → Audit Log (SQLite)
+USER (Demo Finance Manager)
+   │
+   ▼
+WORK AGENT (Machine Identity: agent_001 — Untrusted Proposer)
+   │  Proposes structured tool calls (email, files, database, browser, finance)
+   ▼
+LATCH SECURITY GATEWAY (frontend/src/demo/simulationEngine.ts)
+   │  1. Canary Secret Trap Check (POL-CANARY)
+   │  2. Deterministic Policy & RBAC Evaluation (POL-003, POL-005, POL-007, POL-008, POL-011, POL-012)
+   │  3. Behavioral Anomaly Detection & Sequence Escalation (POL-ANOMALY)
+   │  4. Dynamic Trust Score Calculation (0–100 + Trust History)
+   │  5. Dual-Gate Separation (Task Password Auth vs. Separate Human Approval)
+   ▼
+POLICY DECISION
+   ├── ALLOW            → Simulated tool executes; audit & trust updated
+   ├── BLOCK            → Zero execution; immutable policy block (no password/approval override)
+   └── REQUIRE_APPROVAL → Zero execution until separate Demo Finance Manager approval succeeds
+   │
+   ▼
+LATCH SECURITY CONSOLE & READ-ONLY SECURITY AGENT
+   Inspects audit timeline, trust history, canary incidents, anomalies & approvals
 ```
 
-### Strict Non-Bypass Guarantee
+---
 
-> **Architectural Invariant:** AI agents **cannot** call enterprise tools directly.
+## 2. Frontend Module Structure
 
-- Tool executors (`backend/app/tools/`) are private internal modules invoked **only** by the gateway or approval completion handler after a valid `ALLOW` or human-approved decision.
-- The agent orchestration layer (`backend/app/agent/`) has no direct references, credentials, or callable handles to the underlying email, file storage, database, or payment sandboxes.
-- Its sole execution interface is `POST /api/v1/gateway/execute` defined in [`docs/api-contract.md`](./api-contract.md).
+| Module | Path | Responsibility |
+| --- | --- | --- |
+| **Desktop OS Shell** | `frontend/src/desktop/` | Atmospheric wallpaper, draggable icon grid, window manager (`WindowManagerContext`), lazy-loaded `WindowFrame`, top bar with live Trust pill, bottom dock, and collapsible **Demo Scenarios** launcher (`DemoScenariosPanel`). |
+| **Client Simulation Engine** | `frontend/src/demo/simulationEngine.ts` | Single source of truth for simulated gateway policy evaluation, Trust Score math, Canary Secret detection, Behavioral Anomaly logging, Password Auth verification, Approvals, and `localStorage` persistence. |
+| **Synthetic Demo State** | `frontend/src/demo/mockData.ts` | Initial baseline state (`version: 3`) with one human demo identity (**Demo Finance Manager**), bound machine identity (`agent_001`), 6 clickable scenarios, 7 emails, 9 Drive files (incl. 2 Canary decoys), DB records (incl. 1 DB Canary), invoices, POs, and browser pages. |
+| **Structured Explanations** | `frontend/src/demo/decisionExplain.ts` | Shared formatter producing the consistent 7-field security decision breakdown (`Requested Action`, `Target Resource`, `Checks Performed`, `Risk Identified`, `Applied Policy`, `Decision Reason`, `Execution Status`) in both Work Agent and LATCH Security. |
+| **API Facade** | `frontend/src/services/api.ts`, `frontend/src/apps/payments/paymentsApi.ts` | Thin async adapters delegating directly to `simulationEngine` with zero network dependencies. |
+| **Session & Reactivity** | `frontend/src/shared/context/SessionContext.tsx` | Subscribes to `subscribeDemoState()` so any action in one app immediately refreshes Trust Score, alerts, and open windows without background polling. |
+| **8 Lazy-Loaded Desktop Apps** | `frontend/src/apps/*` | `work-agent`, `latch-security`, `gmail`, `drive`, `browser`, `database`, `payments`, and `settings` — code-split via `React.lazy` in `appRegistry.ts`. |
 
-## 3. Core Components
+---
 
-### 3.1 AI Agent Layer (`backend/app/agent/`)
-- Accepts an employee's natural-language request and initiates a task session (`task_id`, `task_context`).
-- Uses an LLM API with function/tool calling to propose tool actions.
-- Translates proposed tool calls into structured gateway requests and returns the final safe response to the employee.
+## 3. State Flow & Cross-App Navigation
 
-### 3.2 LATCH Gateway (`backend/app/gateway/`)
-- Single interception point for all agent tool calls.
-- **Identity and Permission Validation:** Verifies that `agent_id` and `employee_id` are valid and checks baseline role-based permissions for the requested `tool` and `action`.
-- **Task Scope Validation:** Compares the requested `tool`, `action`, and `arguments` against the original `task_context.objective` so that injected instructions in untrusted content (such as emails or documents) cannot pivot the agent into unrelated actions.
-
-### 3.3 Deterministic Policy Engine (`backend/app/policies/`)
-- Evaluates structured rules deterministically — **never relies solely on an LLM decision**.
-- Produces one of three explicit outcomes:
-  - `ALLOW`: Permitted by identity, role, task scope, and policy rules.
-  - `BLOCK`: Violates permissions, resource sensitivity rules, or task scope. Tool is never called.
-  - `REQUIRE_APPROVAL`: Sensitive or high-impact operation (e.g., payments) that requires human sign-off before execution.
-
-### 3.4 Approval Workflow (`backend/app/approvals/`)
-- Persists pending approvals in SQLite whenever the policy engine returns `REQUIRE_APPROVAL`.
-- Exposes human review decisions (`APPROVE` / `REJECT`) via `POST /api/v1/approvals/{approval_id}/decision`.
-- Only triggers tool execution if a human explicitly approves the pending request.
-
-### 3.5 Simulated Enterprise Tools (`backend/app/tools/`)
-- Sandboxed implementations of enterprise systems for safe demonstration and testing:
-  - Email sandbox (`read_emails`, `send_email`)
-  - File storage sandbox (public/normal documents vs. confidential files like `api_keys.env`)
-  - Database sandbox (standard vs. restricted records)
-  - Payment sandbox (sensitive financial transfers)
-
-### 3.6 Audit Logging & Persistence (`backend/app/audit/`, `backend/app/models/`)
-- Every gateway evaluation, block, approval creation, human decision, and tool execution writes an immutable record to SQLite.
-- Feeds the security dashboard and incident inspection views.
-
-### 3.7 Security Dashboard Frontend (`frontend/src/`)
-- React + TypeScript + Vite web application.
-- Consumes the backend REST API to display live security summaries, audit event timelines, registered agents, and pending human approvals.
-
-## 4. Module Layout
-
-```text
-backend/app/
-├── main.py          # FastAPI entrypoint and router registration
-├── agent/           # LLM tool-calling orchestration and gateway client
-├── gateway/         # Interception, identity checks, task scope validation
-├── policies/        # Deterministic rule engine (ALLOW / BLOCK / REQUIRE_APPROVAL)
-├── tools/           # Sandboxed enterprise tools (email, files, database, payment)
-├── approvals/       # Pending approval lifecycle and human decision handling
-├── audit/           # Audit event creation and query services
-├── models/          # SQLite schema and persistence models
-└── schemas/         # Pydantic DTOs matching docs/api-contract.md
-```
+1. **Reactive Persistence:** Every gateway decision, email action, payment approval, or settings change updates `memoryState`, writes JSON to `window.localStorage` (`latch_frontend_demo_state_v1`), and notifies all subscribers via `subscribeDemoState()`.
+2. **Cross-App Navigation Bus:** `navigateToDemoTarget()` + `consumePendingNavigation()` coordinate multi-app flows (for example, clicking an email attachment in Gmail opens Drive directly to that file; clicking **Inspect with Work Agent** in Gmail opens Work Agent and triggers the workflow).
+3. **Live Desktop Alert Toast:** Critical Canary Secret and High/Critical Behavioral Anomaly detections emit `DemoToastAlert` notifications rendered at the top of `DesktopShell` with a one-click **Inspect** link to LATCH Security.
+4. **Clean Demo Reset:** `simulationEngine.resetDemo()` replaces state with `createInitialDemoState()` (Trust Score `88/100`, 0 canary incidents, 0 anomalies, fresh seeded approvals/mailbox).

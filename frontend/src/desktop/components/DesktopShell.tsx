@@ -13,7 +13,6 @@ import { DesktopContextMenu } from "./DesktopContextMenu";
 import { DesktopIconGrid } from "./DesktopIconGrid";
 import { DesktopTopBar } from "./DesktopTopBar";
 import { DesktopWallpaper } from "./DesktopWallpaper";
-import { PeoplePanel } from "./PeoplePanel";
 import { Taskbar } from "./Taskbar";
 import { WindowFrame } from "./WindowFrame";
 import "../styles/desktop.css";
@@ -26,9 +25,6 @@ function DesktopSurface({ onSwitchToClassic }: DesktopShellProps) {
   const { windows, openApp, closeLauncher, openContextMenu, closeContextMenu } = useWindowManager();
   const [clearSelectionSignal, setClearSelectionSignal] = useState(0);
   const [resetPositionsSignal, setResetPositionsSignal] = useState(0);
-  const [peoplePanelOpen, setPeoplePanelOpen] = useState(() =>
-    typeof window !== "undefined" ? window.innerWidth >= 960 : true
-  );
   const [scenariosOpen, setScenariosOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [activeAlert, setActiveAlert] = useState<DemoToastAlert | null>(null);
@@ -72,7 +68,7 @@ function DesktopSurface({ onSwitchToClassic }: DesktopShellProps) {
         const target = e.target as HTMLElement | null;
         if (
           target?.closest(
-            ".desktop-window, .desktop-taskbar, .desktop-launcher, .desktop-topbar, .desktop-people-panel, .desktop-scenarios-panel, .people-switch-dialog"
+            ".desktop-window, .desktop-taskbar, .desktop-launcher, .desktop-topbar, .desktop-scenarios-panel"
           )
         ) {
           return;
@@ -87,13 +83,7 @@ function DesktopSurface({ onSwitchToClassic }: DesktopShellProps) {
         notificationsOpen={notificationsOpen}
         onToggleNotifications={() => setNotificationsOpen((v) => !v)}
         scenariosOpen={scenariosOpen}
-        onToggleScenarios={() => {
-          setScenariosOpen((prev) => {
-            const next = !prev;
-            if (next) setPeoplePanelOpen(false);
-            return next;
-          });
-        }}
+        onToggleScenarios={() => setScenariosOpen((prev) => !prev)}
       />
 
       <main
@@ -106,18 +96,7 @@ function DesktopSurface({ onSwitchToClassic }: DesktopShellProps) {
         <DesktopIconGrid
           clearSelectionSignal={clearSelectionSignal}
           resetPositionsSignal={resetPositionsSignal}
-          peoplePanelOpen={peoplePanelOpen}
-        />
-
-        <PeoplePanel
-          isOpen={peoplePanelOpen}
-          onToggle={() => {
-            setPeoplePanelOpen((prev) => {
-              const next = !prev;
-              if (next) setScenariosOpen(false);
-              return next;
-            });
-          }}
+          peoplePanelOpen={scenariosOpen}
         />
 
         <DemoScenariosPanel
@@ -171,28 +150,15 @@ function DesktopSurface({ onSwitchToClassic }: DesktopShellProps) {
       <DesktopContextMenu
         onSwitchToClassic={onSwitchToClassic}
         onResetIconPositions={() => setResetPositionsSignal((n) => n + 1)}
-        onTogglePeoplePanel={() => setPeoplePanelOpen((v) => !v)}
-        peoplePanelOpen={peoplePanelOpen}
+        onToggleScenarios={() => setScenariosOpen((v) => !v)}
+        scenariosOpen={scenariosOpen}
       />
       <Taskbar
         onSwitchToClassic={onSwitchToClassic}
-        peoplePanelOpen={peoplePanelOpen}
-        onTogglePeoplePanel={() => {
-          setPeoplePanelOpen((prev) => {
-            const next = !prev;
-            if (next) setScenariosOpen(false);
-            return next;
-          });
-        }}
         notificationsOpen={notificationsOpen}
         onToggleNotifications={() => setNotificationsOpen((v) => !v)}
-        onToggleScenarios={() => {
-          setScenariosOpen((prev) => {
-            const next = !prev;
-            if (next) setPeoplePanelOpen(false);
-            return next;
-          });
-        }}
+        scenariosOpen={scenariosOpen}
+        onToggleScenarios={() => setScenariosOpen((prev) => !prev)}
       />
     </div>
   );

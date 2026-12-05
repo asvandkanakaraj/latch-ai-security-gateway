@@ -1,3 +1,4 @@
+import { lazy } from "react";
 import {
   Bot,
   CreditCard,
@@ -8,18 +9,37 @@ import {
   Settings,
   Shield,
 } from "lucide-react";
-import { BrowserApp } from "../../apps/browser/BrowserApp";
-import { DatabaseApp } from "../../apps/database/DatabaseApp";
-import { DriveApp } from "../../apps/drive/DriveApp";
-import { GmailApp } from "../../apps/gmail/GmailApp";
-import { LatchSecurityApp } from "../../apps/latch-security/LatchSecurityApp";
-import { PaymentsApp } from "../../apps/payments/PaymentsApp";
-import { SettingsApp } from "../../apps/settings/SettingsApp";
-import { WorkAgentApp } from "../../apps/work-agent/WorkAgentApp";
 import type { AppManifest, DesktopAppId } from "../types/desktop";
 
+const WorkAgentApp = lazy(() =>
+  import("../../apps/work-agent/WorkAgentApp").then((m) => ({ default: m.WorkAgentApp }))
+);
+const LatchSecurityApp = lazy(() =>
+  import("../../apps/latch-security/LatchSecurityApp").then((m) => ({
+    default: m.LatchSecurityApp,
+  }))
+);
+const GmailApp = lazy(() =>
+  import("../../apps/gmail/GmailApp").then((m) => ({ default: m.GmailApp }))
+);
+const DriveApp = lazy(() =>
+  import("../../apps/drive/DriveApp").then((m) => ({ default: m.DriveApp }))
+);
+const BrowserApp = lazy(() =>
+  import("../../apps/browser/BrowserApp").then((m) => ({ default: m.BrowserApp }))
+);
+const DatabaseApp = lazy(() =>
+  import("../../apps/database/DatabaseApp").then((m) => ({ default: m.DatabaseApp }))
+);
+const PaymentsApp = lazy(() =>
+  import("../../apps/payments/PaymentsApp").then((m) => ({ default: m.PaymentsApp }))
+);
+const SettingsApp = lazy(() =>
+  import("../../apps/settings/SettingsApp").then((m) => ({ default: m.SettingsApp }))
+);
+
 /**
- * Central Application Registry (8 distinct applications, zero duplicates).
+ * Central Application Registry (8 distinct applications, lazy-loaded per window).
  * Work Agent (productivity AI) and LATCH Security (independent enforcement & SOC)
  * are strictly separated applications.
  */

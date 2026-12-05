@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { AlertTriangle, CheckCircle2, Clock, KeyRound, ShieldAlert } from "lucide-react";
+import { buildDecisionExplanation } from "../../../demo/decisionExplain";
 import { navigateToDemoTarget } from "../../../demo/simulationEngine";
 import { latchApi } from "../../../services/api";
 import { useOptionalSession } from "../../../shared/context/SessionContext";
@@ -13,6 +14,18 @@ interface ToolActionCardProps {
 export function ToolActionCard({ step }: ToolActionCardProps) {
   const session = useOptionalSession();
   const status = deriveStepStatus(step);
+  const explanation = buildDecisionExplanation({
+    tool: step.tool,
+    action: step.action,
+    arguments: step.arguments,
+    decision: step.decision,
+    policyRule: step.policy_rule,
+    reason: step.reason,
+    executed: step.executed,
+    securitySignals: step.security_signals,
+    anomalyRisk: step.anomaly_risk,
+    passwordChallengeId: step.password_challenge_id,
+  });
   const [passwordInput, setPasswordInput] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [verifyResult, setVerifyResult] = useState<PasswordVerifyResponse | null>(null);
@@ -86,6 +99,28 @@ export function ToolActionCard({ step }: ToolActionCardProps) {
       </div>
 
       <p className="wa-step-reason">{step.reason}</p>
+
+      <dl
+        style={{
+          display: "grid",
+          gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))",
+          gap: "6px 14px",
+          margin: "6px 0 8px",
+          padding: "8px 10px",
+          borderRadius: 8,
+          background: "rgba(15, 23, 42, 0.45)",
+          border: "1px solid rgba(148, 163, 184, 0.16)",
+          fontSize: 11.5,
+        }}
+      >
+        <div><dt style={{ color: "var(--text-muted)", fontWeight: 600 }}>Requested Action</dt><dd className="mono" style={{ margin: 0 }}>{explanation.requestedAction}</dd></div>
+        <div><dt style={{ color: "var(--text-muted)", fontWeight: 600 }}>Target Resource</dt><dd className="mono" style={{ margin: 0 }}>{explanation.targetResource}</dd></div>
+        <div><dt style={{ color: "var(--text-muted)", fontWeight: 600 }}>Checks Performed</dt><dd style={{ margin: 0 }}>{explanation.checksPerformed}</dd></div>
+        <div><dt style={{ color: "var(--text-muted)", fontWeight: 600 }}>Risk Identified</dt><dd style={{ margin: 0 }}>{explanation.riskIdentified}</dd></div>
+        <div><dt style={{ color: "var(--text-muted)", fontWeight: 600 }}>Applied Policy</dt><dd className="mono" style={{ margin: 0 }}>{explanation.appliedPolicy}</dd></div>
+        <div><dt style={{ color: "var(--text-muted)", fontWeight: 600 }}>Decision Reason</dt><dd style={{ margin: 0 }}>{explanation.decisionReason}</dd></div>
+        <div><dt style={{ color: "var(--text-muted)", fontWeight: 600 }}>Execution Status</dt><dd style={{ margin: 0 }}>{explanation.executionStatus}</dd></div>
+      </dl>
 
       {step.decision === "REQUIRE_APPROVAL" && step.approval_id && (
         <div className="wa-approval-notice" role="status" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>

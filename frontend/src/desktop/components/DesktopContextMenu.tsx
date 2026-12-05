@@ -5,15 +5,15 @@ import { DESKTOP_Z_INDEX } from "../types/desktop";
 interface DesktopContextMenuProps {
   onSwitchToClassic: () => void;
   onResetIconPositions: () => void;
-  onTogglePeoplePanel: () => void;
-  peoplePanelOpen: boolean;
+  onToggleScenarios: () => void;
+  scenariosOpen: boolean;
 }
 
 export function DesktopContextMenu({
   onSwitchToClassic,
   onResetIconPositions,
-  onTogglePeoplePanel,
-  peoplePanelOpen,
+  onToggleScenarios,
+  scenariosOpen,
 }: DesktopContextMenuProps) {
   const {
     contextMenu,
@@ -122,10 +122,10 @@ export function DesktopContextMenu({
             className="context-menu-item"
             onClick={() => {
               closeContextMenu();
-              onTogglePeoplePanel();
+              onToggleScenarios();
             }}
           >
-            {peoplePanelOpen ? "Hide People Panel" : "Show People Panel"}
+            {scenariosOpen ? "Hide Demo Scenarios" : "Show Demo Scenarios"}
           </button>
           <div className="context-menu-divider" />
           <button

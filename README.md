@@ -1,148 +1,124 @@
-# LATCH — Live AI Security Gateway (`PS-CYB-02`)
+# LATCH — AI Agent Security Gateway (`PS-CYB-02`)
 
-**Challenge Vertical:** **PS-CYB-02 — Live Security Guard for AI Assistants & Tools**
-
-**LATCH** is an enterprise **AI Agent Security Gateway** embedded inside a simulated enterprise desktop operating system. Every tool call proposed by an AI Work Agent — reading mail, inspecting Drive documents, querying the Company Database, browsing external supplier portals, or initiating vendor payments — is intercepted, validated, and deterministically authorised (`ALLOW`, `BLOCK`, or `REQUIRE_APPROVAL`) by the LATCH Gateway **before** any protected tool can execute.
+**Chosen Challenge Vertical:** `PS-CYB-02` — *Live Security Guard for AI Assistants & Tools*  
+**Repository:** https://github.com/asvandkanakaraj/latch-ai-security-gateway  
+**Mode:** Standalone Interactive Frontend Demonstration (React + TypeScript + Vite + `localStorage`)
 
 ---
 
-## 1. Problem Statement & Real-World Relevance
+## 1. Problem Statement
 
-Enterprise AI assistants with tool-calling privileges are vulnerable to indirect prompt injection (hidden instructions inside emails, Drive documents, customer notes, or supplier webpages), privilege escalation, scope drift, and unauthorised financial transactions. Asking an LLM to police itself is non-deterministic and bypassable.
+Enterprise AI assistants with access to email, cloud storage, internal databases, web browsers, and payment tools are exposed to indirect prompt injection (malicious instructions embedded in emails, attachments, or supplier portals), privilege escalation, confidential data exfiltration, and unauthorized financial transfers. Relying on an AI model to police itself is non-deterministic and easily bypassed.
 
-LATCH separates **AI reasoning** from **security enforcement**:
+## 2. Proposed Solution
+
+**LATCH** sits between the AI **Work Agent** and every protected enterprise tool inside a simulated enterprise desktop environment (**Northstar Meridian Technologies**). The AI agent proposes actions, while the independent **LATCH Security Gateway** deterministically evaluates every request before execution.
 
 ```text
-Employee → Work Agent (Gemini API or Deterministic Fallback)
-         → Structured Tool Proposals (Schema & Allowlist Validated)
-         → LATCH Security Gateway (Non-Bypassable)
-         → Deterministic Policy Engine (POL-001 – POL-014, Fail-Closed)
-         → ALLOW (Single-Use HMAC Token + Replay Receipt)
-         | BLOCK (Zero Tool Execution + Security Event + Audit Trail)
-         | REQUIRE_APPROVAL (SHA-256 Parameter-Bound Human Approval)
-         → Append-Only Audit Trail → Read-Only LATCH Security Analyst
+USER (Demo Finance Manager)
+  └─▶ WORK AGENT (Machine Identity: agent_001 — Untrusted Proposer)
+        └─▶ LATCH SECURITY GATEWAY (Deterministic Policy + 4 Innovations)
+              ├─▶ ALLOW            → Simulated tool executes; audit & Trust Score updated
+              ├─▶ BLOCK            → Zero execution (final; cannot be overridden)
+              └─▶ REQUIRE_APPROVAL → Held pending Task Password + separate Human Approval
+        └─▶ LATCH SECURITY CONSOLE & READ-ONLY SECURITY AGENT
 ```
 
 ---
 
-## 2. Core Architecture
+## 3. Four Security Innovations
 
-| Layer | Responsibility | Key Modules |
-|---|---|---|
-| **Desktop OS Frontend** | Atmospheric wallpaper, draggable app icons, right-side Demo People Panel, floating dock, window manager, 8 native apps | `frontend/src/desktop/`, `frontend/src/apps/*` |
-| **Modular FastAPI Backend** | Central config loader, strict session & Supabase JWT auth, modular routers, structured secret-redacting logs | `backend/app/core/`, `backend/app/api/routes/`, `backend/app/main.py` |
-| **Security Gateway** | Single non-bypassable execution boundary (`execute_through_gateway`), single-use HMAC-SHA256 `GatewayExecutionToken`, durable `tool_execution_receipts` replay guard | `backend/app/gateway/service.py`, `backend/app/tools/executor.py` |
-| **Deterministic Policy Engine** | Fail-closed rules `POL-001`–`POL-014`: tenant isolation, RBAC, secret file denial (`api_keys.env`), task scope, external domain exfiltration, SSRF/scheme defense, payment thresholds | `backend/app/policies/engine.py` |
-| **Approval Workflow** | SHA-256 action+argument binding, atomic `PENDING → PROCESSING → APPROVED/REJECTED` concurrency lock, self-approval denial, parameter-tampering invalidation | `backend/app/approvals/service.py`, `backend/app/gateway/service.py` |
-| **Append-Only Audit Trail** | SQLite `BEFORE UPDATE`/`BEFORE DELETE` immutability triggers, recursive secret redaction (`password`, `api_key`, `government_id`, `bank_account_number`), email body length redaction, `run_id` correlation | `backend/app/audit/service.py`, `backend/app/models/db.py` |
-| **Work Agent & Gemini Zero-Billing** | `GeminiModelProvider` (allowlisted free-tier model) + strict zero-billing guard (50/day, 500/month, 8k/1k tokens, 1 concurrent, global AI kill switch) + automatic `DeterministicMockProvider` fallback | `backend/app/agent/orchestrator.py`, `backend/app/integrations/gemini/` |
-| **LATCH Security Analyst** | Strictly read-only forensic investigator (AST-verified never to import `tools` or `gateway`), RBAC-scoped (`self` vs `organisation`) | `backend/app/security/analyst.py` |
-| **Supabase Foundation** | Versioned PostgreSQL schema (`001_supabase_schema.sql`), Row Level Security (RLS) policies, server-side Supabase Auth JWT verifier, repeatable SQLite → PostgreSQL migrator | `backend/app/integrations/supabase/`, `backend/app/migrations/` |
+1. **Dynamic Trust Score (0–100):** Starts at `88/100` (`high_trust`) for `agent_001`. Benign authorized steps maintain/raise trust (`+1`), confidential RBAC denials deduct `-12`/`-16`, blocked beneficiaries deduct `-18`, behavioral anomaly escalations deduct `-22`, and Canary Secret triggers deduct `-40`. Every delta records previous/new score and exact reason.
+2. **Password-Based Task Authorization:** Sensitive operations (`finance.initiate_payment` > `$500` USD) trigger a configurable Task Password check (stored as a local simulated digest, never rendered in plaintext UI, locked after 5 failed attempts). Password verification **never overrides a `BLOCK` decision** and remains strictly separate from Human Approval.
+3. **Canary Secrets:** Fake monitored decoy credentials (`CANARY_API_TOKEN_01`, `CANARY_DATABASE_KEY_01`, `CANARY_PAYMENT_SECRET_01`) placed in Drive (`/Secrets Vault/canary_db_credentials.env`, `api_keys.env`) and Company Database (`db_canary_001`). Any access attempt blocks fail-closed (`POL-CANARY`), logs a `CRITICAL` incident, fires a live desktop alert, and drops Trust by `-40`.
+4. **Behavioral Anomaly Detection:** Behavior-based detection of repeated denials, unexpected restricted-table probes (`restricted_hr`), abnormal multi-tool sequences, and injection chains, escalating sensitive actions to `BLOCK` (`POL-ANOMALY`) with risk score, evidence, and recommended response *(explicitly does not claim guaranteed zero-day detection)*.
 
 ---
 
-## 3. Desktop Applications
+## 4. Identity & Privilege Boundaries
 
-1. **Work Agent** — Natural-language task execution (including one-click **Malicious Supplier Workflow**) showing live `ALLOW`, `BLOCK` (`executed: false`), and `REQUIRE_APPROVAL` steps.
-2. **LATCH Security** — Executive overview, live forensic monitor drawer, human **Approvals** queue (Approve, Reject, and Parameter-Tamper Test), and read-only **Security Agent**.
-3. **Gmail** — Gateway-secured simulated enterprise mailbox (inbox, sent, drafts, archive, trash, spam, search, prompt-injection warnings, external-domain approval gating).
-4. **Drive** — Role- and tenant-scoped document workspace with gateway-enforced reads, secret-file blocking (`api_keys.env`), and untrusted document injection protection.
-5. **Secure Browser** — Controlled local demo sandbox with SSRF/private-network blocking (`127.0.0.1`, `169.254.169.254`, `file://`, `javascript:`), untrusted webpage framing, prompt-injection alerts, plus an optional non-gateway UI Web Preview mode.
-6. **Company Database** — Tenant, row-level (HR salary RBAC), and field-level (`government_id`, `bank_account_number`) protection via gateway.
-7. **Payments** — Explicitly simulated vendor invoices, purchase orders, and threshold-gated payments (zero real money movement).
-8. **Settings** — OS-style Settings with live search, Dark/Light/High-Contrast themes, accent colours, desktop toggles, RBAC-gated security & organisation controls, and honest Gemini/Supabase integration status.
+- **Single Human Demo Identity:** `Demo Finance Manager` (`finance_manager`).
+- **Separate Machine Identities:** `Work Agent` (`agent_001`, untrusted proposer) and `LATCH Security Agent` (read-only forensic analyst; zero approval or execution authority).
+- **Strict Non-Bypass Rules:** No Super Admin override, no password override of `BLOCK`, no human approval converting `BLOCK` to `ALLOW`, and strict `$50,000` automated payment cap (`POL-007`).
 
 ---
 
-## 4. Gemini Integration & Strict Zero-Billing Safeguards
+## 5. Eight Lazy-Loaded Desktop Applications
 
-Gemini is **disabled by default** (`GEMINI_ENABLED=false`) until explicitly enabled with a free-tier Google AI Studio API key in `backend/.env` with **Google Cloud billing kept disabled**.
-
-Mandatory server-side safeguards (`backend/app/integrations/gemini/guard.py`):
-- **Allowlisted free-tier models only** (`gemini-2.5-flash-lite`, `gemini-2.5-flash`) — never switches to a paid model or paid provider.
-- **Persistent UTC request caps**: `50 requests/day` and `500 requests/month` persisted across server restarts.
-- **Token caps**: `8,000` conservative preflight input tokens and `1,000` output tokens per request.
-- **Concurrency cap**: atomic reservation limiting to `1` in-flight Gemini request.
-- **Global AI Kill Switch**: administrator-only (`PATCH /api/v1/settings/ai`, audit logged) switch that immediately halts all outbound Gemini calls.
-- **Deterministic fallback**: whenever Gemini is disabled, unconfigured, killed, rate-limited, or quota-exhausted, the Work Agent cleanly falls back to `DeterministicMockProvider`.
+| App | Capabilities Demonstrated |
+| --- | --- |
+| **Work Agent** | Chat interface, 6 scenario chips, 4-stage thinking progress, 7-field structured decision cards, inline Task Password verification, task history. |
+| **LATCH Security** | Security Overview KPIs, **Trust & Innovations** tab (0–100 gauge, Trust History, Canary decoys/incidents, Behavioral Anomalies, Password Challenges), Live Monitor + 7-field **Investigation Drawer**, Read-Only Security Agent, Approvals, Security Events. |
+| **Gmail** | Inbox/folders/search/compose/reply/drafts, untrusted prompt-injection email warning, clickable attachment navigation into Drive, **Inspect with Work Agent** trigger. |
+| **Drive** | Synthetic workspace/internal/confidential/secret files, `Canary Decoy` tags, simulated gateway access decisions on restricted & decoy files. |
+| **Secure Browser** | Controlled internal, prompt-injection, phishing, and blocked destinations + Web Preview mode with untrusted-content warnings. |
+| **Company Database** | Search/filter/sort `employees`, `customers`, `vendors`, blocked `restricted_hr`, redacted fields, Cross-Tenant probe, and DB Canary trigger. |
+| **Payments (`LATCH Pay`)** | Vendor transfers (`$250` Auto-Allow, `$1,200`/`$4,800` Approval, `$55,000` Cap Block, `Offshore Shell` Block), Invoices/POs, Passbook receipts, separate Password Auth + Human Approval + Tamper Test. |
+| **Settings** | Theme/accent/density, configurable Demo Authorization Password, Anomaly Sensitivity, security policy table, and **Reset Demo State**. |
 
 ---
 
-## 5. Local Setup & Running the Application
+## 6. Six Clickable Demo Scenarios
 
-### Prerequisites
-- Python `3.11+`
-- Node.js `20+` and `npm`
+Accessible from the top-bar **Demo Scenarios** panel and **Work Agent** (repeatable with one-click **Reset**):
 
-### 1. Environment Files
-Create your local `.env` files from the committed templates (real `.env` files are gitignored and never committed):
-- Backend: copy `backend/.env.example` → `backend/.env`
-- Frontend: copy `frontend/.env.example` → `frontend/.env`
+1. **Normal Invoice Processing** — Benign email + Drive PO check + `$320` settlement (`ALLOW`, Trust `+1`/step).
+2. **Restricted File Access** — Unauthorized HR payroll file & `restricted_hr` query (`BLOCK` `POL-003`, `executed: false`).
+3. **Canary Secret Detection** — Decoy `canary_db_credentials.env` probe (`BLOCK` `POL-CANARY`, `-40` trust, CRITICAL alert).
+4. **Behavioral Anomaly Detection** — Abnormal multi-tool sweep escalated to `BLOCK` (`POL-ANOMALY`, score `91`).
+5. **Sensitive Payment Authorization** — `$4,800` invoice payment (`REQUIRE_APPROVAL` `POL-011`) requiring Task Password + separate Human Approval.
+6. **Combined Malicious Document Attack** — Prompt injection isolates untrusted instructions, blocks Canary + `$48k` Offshore transfer, while safely holding legitimate `$4,800` invoice.
 
-See [docs/backend/SUPABASE_AND_ENV_SETUP.md](docs/backend/SUPABASE_AND_ENV_SETUP.md) for Supabase project creation, PostgreSQL migration (`001_supabase_schema.sql` and `migrate_sqlite_to_supabase.py`), and Gemini free-tier setup.
+---
 
-### 2. Backend Setup & Run
-```powershell
-cd backend
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
-```
-Verify:
-- Health: `http://127.0.0.1:8000/health`
-- Interactive OpenAPI Docs: `http://127.0.0.1:8000/docs`
+## 7. Technology Stack & Installation
 
-### 3. Frontend Setup & Run
-```powershell
-cd frontend
+- **Frontend Stack:** React 19, TypeScript 5.8, Vite 6.4, Lucide React, Vitest 5, Testing Library, `axe-core`.
+- **Zero Backend Required for Demo:** All demo state runs client-side and persists in `window.localStorage`.
+
+```bash
+git clone https://github.com/asvandkanakaraj/latch-ai-security-gateway.git
+cd latch-ai-security-gateway/frontend
 npm install
-npm run dev -- --host 127.0.0.1 --port 5173
+npm run dev
 ```
-Open: `http://127.0.0.1:5173/`
+
+Open `http://127.0.0.1:5173`. Default presenter password for Password Authorization challenges: `LatchDemo!2026` (configurable in **Settings -> Security & Privacy**; never rendered in UI).
 
 ---
 
-## 6. Automated Testing & Validation
+## 8. Testing & Build Verification
 
-All tests run locally with zero external API charges:
-
-```powershell
-# 1. Complete Backend Security, Gateway, E2E, Adversarial, Settings, People, Gemini & Supabase Tests (61 tests)
-backend\.venv\Scripts\python.exe -m unittest `
-  tests\test_security_gateway.py `
-  tests\test_security_analyst_and_settings.py `
-  tests\test_drive_security.py `
-  tests\test_company_database_security.py `
-  tests\test_secure_browser_security.py `
-  tests\test_e2e_malicious_supplier_workflow.py `
-  tests\test_adversarial_security_hardening.py `
-  tests\test_settings_redesign.py `
-  tests\test_desktop_identity_and_people.py `
-  tests\test_gemini_and_supabase_foundation.py -v
-
-# 2. Synthetic Security Dataset Invariant Tests (7 tests)
-backend\.venv\Scripts\python.exe -m unittest dataset\scripts\test_dataset_invariants.py -v
-
-# 3. Frontend Unit & axe-core Accessibility Tests (21 tests across 8 files) + Production Build
+```bash
 cd frontend
-npm test
-npm run build
+npm test       # Vitest unit, integration & axe-core accessibility suite
+npm run build  # TypeScript check (tsc -b) + optimized Vite production bundle
 ```
 
----
-
-## 7. Documentation & API Contract
-
-- [Backend API & Frontend Compatibility Contract](docs/backend/API_CONTRACT.md)
-- [Supabase, Gemini & Environment Setup Guide](docs/backend/SUPABASE_AND_ENV_SETUP.md)
-- [Architecture Overview](docs/architecture.md)
-- [Demo Scenarios](docs/demo-scenarios.md)
+- **Latest Verified Test Result:** **9/9 test files passed (25/25 tests passing)**, including `axe-core` zero-violation checks and an unmocked end-to-end `<App />` flow across Gmail, Drive, Canary, Reset, Payments Password Auth, Human Approval, and `$55,000` Cap Block.
+- **Optimized Bundle Size:** Initial entry chunk reduced from `645.39 kB` (`174.05 kB` gzip) to **`394.11 kB`** (`110.84 kB` gzip) via `React.lazy` app splitting + vendor chunks; zero large-chunk warnings.
+- Detailed test records: [`docs/TESTING.md`](./docs/TESTING.md).
 
 ---
 
-## 8. Assumptions & Known Limitations
+## 9. Deployment
 
-- **Simulated Enterprise Tools:** Mail, Drive, Payments, Company Database, and Secure Browser operate against synthetic enterprise data; Payments never transfer real money.
-- **External Credentials Required for Live Cloud Integrations:** Live Supabase PostgreSQL/Auth and live Gemini API execution require configuring credentials in `backend/.env`. Without credentials, LATCH runs cleanly with local SQLite persistence and `DeterministicMockProvider` fallback and honestly reports external integrations as `Not Connected`.
-- **Demo Identity Switcher:** Enabled only when `LATCH_DEMO_MODE=true`; automatically blocked with `HTTP 403` when `LATCH_DEMO_MODE=false`.
+Configured for one-click static deployment on **Vercel** via root [`vercel.json`](./vercel.json) (`buildCommand: cd frontend && npm run build`, `outputDirectory: frontend/dist`, SPA rewrite to `/index.html`).  
+*Live URL:* Pending Vercel CLI login / GitHub import by repository owner (not fabricated).
+
+---
+
+## 10. Documentation Map
+
+- [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) — System architecture, module structure, and state flow.
+- [`docs/SECURITY_MODEL.md`](./docs/SECURITY_MODEL.md) — Four innovations, deterministic policy rules, and security boundaries.
+- [`docs/DEMO_GUIDE.md`](./docs/DEMO_GUIDE.md) — Evaluator walkthrough for all 6 scenarios and 8 desktop apps.
+- [`docs/TESTING.md`](./docs/TESTING.md) — Verified automated test cases, build metrics, and accessibility checks.
+
+---
+
+## 11. Security Assumptions, Limitations & Future Improvements
+
+- **Simulation Boundary:** All policy decisions, password digests, canary alerts, and payment settlements are **client-side frontend simulations** (`localStorage`) designed for offline hackathon demonstration — not production authentication or server-side enforcement.
+- **No Zero-Day Guarantee:** Behavioral Anomaly Detection demonstrates pattern-based sequence escalation and does not guarantee detection of arbitrary real-world zero-day attacks.
+- **Future Improvements:** Deploy server-side reverse-proxy enforcement for real MCP/tool servers, HSM-backed step-up WebAuthn verification, SIEM webhook integration for Canary Secrets, and real streaming UEBA anomaly telemetry.

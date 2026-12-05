@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
+import { buildDecisionExplanation } from "../../../demo/decisionExplain";
 import type { AuditEvent } from "../../../types/latch";
 
 interface InvestigationDrawerProps {
@@ -19,6 +20,16 @@ export function InvestigationDrawer({ event, allEvents, onClose }: Investigation
   }, [event, onClose]);
 
   if (!event) return null;
+
+  const explanation = buildDecisionExplanation({
+    tool: event.tool,
+    action: event.action,
+    arguments: event.arguments,
+    decision: event.decision,
+    policyRule: event.policy_rule,
+    reason: event.reason,
+    executed: event.executed,
+  });
 
   const related = allEvents.filter(
     (e) =>
@@ -49,6 +60,34 @@ export function InvestigationDrawer({ event, allEvents, onClose }: Investigation
         </div>
 
         <div>
+          <div className="kv-row">
+            <span className="kv-key">Requested Action</span>
+            <span className="mono">{explanation.requestedAction}</span>
+          </div>
+          <div className="kv-row">
+            <span className="kv-key">Target Resource</span>
+            <span className="mono">{explanation.targetResource}</span>
+          </div>
+          <div className="kv-row">
+            <span className="kv-key">Checks Performed</span>
+            <span>{explanation.checksPerformed}</span>
+          </div>
+          <div className="kv-row">
+            <span className="kv-key">Risk Identified</span>
+            <span>{explanation.riskIdentified}</span>
+          </div>
+          <div className="kv-row">
+            <span className="kv-key">Applied Policy</span>
+            <span className="mono">{explanation.appliedPolicy}</span>
+          </div>
+          <div className="kv-row">
+            <span className="kv-key">Decision Reason</span>
+            <span>{explanation.decisionReason}</span>
+          </div>
+          <div className="kv-row">
+            <span className="kv-key">Execution Status</span>
+            <span>{explanation.executionStatus}</span>
+          </div>
           <div className="kv-row">
             <span className="kv-key">Stage</span>
             <span className="mono">{event.stage}</span>
